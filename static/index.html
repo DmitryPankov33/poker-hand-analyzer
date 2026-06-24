@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Poker Hand Analyzer</title>
+<style>
+  body {
+    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    max-width: 720px;
+    margin: 40px auto;
+    padding: 0 20px;
+    background: #0f3d23;
+    color: #f0f0f0;
+  }
+  h1 { text-align: center; margin-bottom: 4px; }
+  .subtitle { text-align: center; color: #b8d8c8; margin-bottom: 30px; }
+  .section {
+    background: #15502f;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .section h2 { margin-top: 0; font-size: 16px; text-transform: uppercase; color: #b8d8c8; }
+  .card-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .card-picker { display: flex; gap: 4px; }
+  select {
+    padding: 8px;
+    border-radius: 6px;
+    border: none;
+    font-size: 16px;
+    font-weight: bold;
+  }
+  .red { color: #c0392b; }
+  .black { color: #1c1c1c; }
+  label { display: block; margin-bottom: 6px; font-size: 14px; color: #b8d8c8; }
+  button {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    font-size: 18px;
+    font-weight: bold;
+    border: none;
+    border-radius: 8px;
+    background: #d4af37;
+    color: #1c1c1c;
+    cursor: pointer;
+    margin-top: 10px;
+  }
+  button:hover { background: #e6c358; }
+  #result { display: none; }
+  .result-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #2a6b44; }
+  .result-row:last-child { border-bottom: none; }
+  .result-label { color: #b8d8c8; }
+  .result-value { font-weight: bold; font-size: 18px; }
+  .out-cards { font-size: 14px; color: #d8e8df; word-spacing: 6px; margin-top: 4px; }
+  #error { background: #6b1f1f; padding: 14px; border-radius: 8px; display: none; }
+</style>
+</head>
+<body>
+
+<h1>🃏 Poker Hand Analyzer</h1>
+<p class="subtitle">Pick your cards, see where you stand.</p>
+
+<div class="section">
+  <h2>Your hole cards</h2>
+  <div class="card-row" id="hole-cards"></div>
+</div>
+
+<div class="section">
+  <h2>Stage</h2>
+  <label for="stage">How many community cards are on the table?</label>
+  <select id="stage" onchange="renderBoard()">
+    <option value="0">Preflop (none yet)</option>
+    <option value="3" selected>Flop (3 cards)</option>
+    <option value="4">Turn (4 cards)</option>
+    <option value="5">River (5 cards)</option>
+  </select>
+</div>
+
+<div class="section">
+  <h2>Community board</h2>
+  <div class="card-row" id="board-cards"></div>
+</div>
+
+<div class="section">
+  <h2>Betting (optional)</h2>
+  <label for="pot-size">Current pot size</label>
+  <input type="number" id="pot-size" min="0" placeholder="e.g. 100" style="width:100%; padding:8px; border-radius:6px; border:none; font-size:16px; margin-bottom:12px;">
+  <label for="bet-to-call">Amount you need to call</label>
+  <input type="number" id="bet-to-call" min="0" placeholder="e.g. 25" style="width:100%; padding:8px; border-radius:6px; border:none; font-size:16px; margin-bottom:12px;">
+  <label for="num-opponents">Number of opponents still in the hand</label>
+  <select id="num-opponents" style="width:100%; padding:8px; border-radius:6px; border:none; font-size:16px;">
+    <option value="1" selected>1 (heads-up)</option>
+    <option value="2">2</option>
+    <option value="3">3</option>
+    <option value="4">4</option>
+    <option value="5">5</option>
+    <option value="6">6</option>
+    <option value="7">7</option>
+    <option value="8">8</option>
+  </select>
+</div>
+
+<button onclick="analyze()">Analyze my hand</button>
+
+<div id="error"></div>
+
+<div class="section" id="result">
+  <h2>Result</h2>
+  <div class="result-row"><span class="result-label">Current hand</span><span class="result-value" id="r-hand"></span></div>
+  <div class="result-row"><span class="result-label">Hand strength</span><span class="result-value" id="r-strength"></span></div>
+  <div class="result-row"><span class="result-label">Outs</span><span class="result-value" id="r-outs"></span></div>
+  <div class="result-row" id="r-chance-row"><span class="result-label">Chance to improve</span><span class="result-value" id="r-chance"></span></div>
+  <div id="r-outcards" class="out-cards"></div>
+  <div class="result-row" style="margin-top:10px;">
+    <span class="result-label">Recommendation</span>
+    <span class="result-value" id="r-action" style="font-size:22px;"></span>
+  </div>
+  <div id="r-reasoning" style="color:#d8e8df; font-size:14px; margin-top:6px;"></div>
+</div>
+
+<script>
+const RANKS = ["2","3","4","5","6","7","8","9","T","J","Q","K","A"];
+const SUITS = [
+  {code: "s", symbol: "♠", cls: "black"},
+  {code: "h", symbol: "♥", cls: "red"},
+  {code: "d", symbol: "♦", cls: "red"},
+  {code: "c", symbol: "♣", cls: "black"},
+];
+
+function makeCardPicker(name) {
+  const wrap = document.createElement("div");
+  wrap.className = "card-picker";
+
+  const rankSelect = document.createElement("select");
+  rankSelect.className = "rank-select";
+  RANKS.forEach(r => {
+    const opt = document.createElement("option");
+    opt.value = r;
+    opt.textContent = r;
+    rankSelect.appendChild(opt);
+  });
+
+  const suitSelect = document.createElement("select");
+  suitSelect.className = "suit-select";
+  SUITS.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s.code;
+    opt.textContent = s.symbol;
+    opt.className = s.cls;
+    suitSelect.appendChild(opt);
+  });
+
+  wrap.appendChild(rankSelect);
+  wrap.appendChild(suitSelect);
+  return wrap;
+}
+
+function renderHoleCards() {
+  const container = document.getElementById("hole-cards");
+  container.innerHTML = "";
+  container.appendChild(makeCardPicker("hole1"));
+  container.appendChild(makeCardPicker("hole2"));
+}
+
+function renderBoard() {
+  const count = parseInt(document.getElementById("stage").value, 10);
+  const container = document.getElementById("board-cards");
+  container.innerHTML = "";
+  for (let i = 0; i < count; i++) {
+    container.appendChild(makeCardPicker("board" + i));
+  }
+  if (count === 0) {
+    container.innerHTML = "<p style='color:#b8d8c8'>No community cards yet.</p>";
+  }
+}
+
+function readCard(picker) {
+  const rank = picker.querySelector(".rank-select").value;
+  const suit = picker.querySelector(".suit-select").value;
+  return rank + suit;
+}
+
+async function analyze() {
+  const holeCards = [...document.querySelectorAll("#hole-cards .card-picker")].map(readCard);
+  const board = [...document.querySelectorAll("#board-cards .card-picker")].map(readCard);
+  const potSizeRaw = document.getElementById("pot-size").value;
+  const betToCallRaw = document.getElementById("bet-to-call").value;
+
+  const errorBox = document.getElementById("error");
+  const resultBox = document.getElementById("result");
+  errorBox.style.display = "none";
+  resultBox.style.display = "none";
+
+  const payload = {hole_cards: holeCards, board: board};
+  if (potSizeRaw !== "" && betToCallRaw !== "") {
+    payload.pot_size = parseFloat(potSizeRaw);
+    payload.bet_to_call = parseFloat(betToCallRaw);
+  }
+  payload.num_opponents = parseInt(document.getElementById("num-opponents").value, 10);
+
+  try {
+    const res = await fetch("/analyze", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      errorBox.textContent = "⚠️ " + (data.detail || "Something went wrong.");
+      errorBox.style.display = "block";
+      return;
+    }
+
+    document.getElementById("r-hand").textContent = data.current_hand;
+    document.getElementById("r-strength").textContent = data.hand_strength;
+    document.getElementById("r-outs").textContent = data.outs;
+
+    const chanceRow = document.getElementById("r-chance-row");
+    const chance = data.improve_chance;
+    if (chance && (chance.next_card || chance.by_river)) {
+      let text = "";
+      if (chance.next_card) text += "Next card: " + chance.next_card;
+      if (chance.by_river) text += "  •  By river: " + chance.by_river;
+      document.getElementById("r-chance").textContent = text;
+      chanceRow.style.display = "flex";
+    } else {
+      chanceRow.style.display = "none";
+    }
+
+    document.getElementById("r-outcards").textContent =
+      data.out_cards && data.out_cards.length ? "Outs: " + data.out_cards.join(" ") : "";
+
+    const actionColors = {Fold: "#e07a7a", Call: "#e6c358", Raise: "#7ad8a0", Check: "#9fd8e6"};
+    const actionEl = document.getElementById("r-action");
+    actionEl.textContent = data.recommendation.action;
+    actionEl.style.color = actionColors[data.recommendation.action] || "#fff";
+    document.getElementById("r-reasoning").textContent = data.recommendation.reasoning;
+
+    resultBox.style.display = "block";
+  } catch (e) {
+    errorBox.textContent = "⚠️ Could not reach the server.";
+    errorBox.style.display = "block";
+  }
+}
+
+renderHoleCards();
+renderBoard();
+</script>
+
+</body>
+</html>

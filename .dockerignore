@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+example_input.json
+test2.json
+test3.json
